@@ -223,8 +223,18 @@ export function ParticipantView({ token, onGoHome }: ParticipantViewProps) {
             <div className="guarantee-banner guarantee-banner--compact">
               <ShieldCheck size={17} />
               <span>
-                O teu nome (<strong>{draw.participants[lockedIndex]}</strong>) foi removido da
-                roleta e este browser ficou trancado apenas para ti.
+                {wheelData.excludedHouseholdNames.length > 0 ? (
+                  <>
+                    O teu nome (<strong>{draw.participants[lockedIndex]}</strong>) e quem é da tua
+                    casa (<strong>{wheelData.excludedHouseholdNames.join(', ')}</strong>) ficaram
+                    fora da roleta — não trocam prendas entre si.
+                  </>
+                ) : (
+                  <>
+                    O teu nome (<strong>{draw.participants[lockedIndex]}</strong>) foi removido da
+                    roleta e este browser ficou trancado apenas para ti.
+                  </>
+                )}
               </span>
             </div>
 

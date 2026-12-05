@@ -285,6 +285,149 @@ input {
   border: 1px solid #f7d5b2;
 }
 
+.alert-error {
+  background: #fdeceb;
+  color: #9b2217;
+  border: 1px solid #f2b7b1;
+}
+
+.participant-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.participant-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #fcfaf6;
+  border: 1px solid var(--border-subtle);
+}
+
+.participant-row-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.participant-row-name {
+  font-weight: 600;
+  font-size: 0.93rem;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.participant-row-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.house-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.house-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.house-select {
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 0.81rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding-right: 2px;
+}
+
+.house-select:focus {
+  outline: none;
+}
+
+.house-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.house-tip svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--bg-spruce);
+}
+
+.house-summary {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: #f9f5ec;
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.house-summary-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--bg-spruce);
+}
+
+.house-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.house-summary-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.house-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.house-members-text {
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
 .participants-section {
   display: flex;
   flex-direction: column;

@@ -5,11 +5,18 @@ export interface SecretSantaDraw {
   participants: string[];
   /** assignment[giverIndex] = receiverIndex */
   assignment: number[];
+  /** Optional household ID per participant (0 = individual / no restriction; >0 = shared household) */
+  houses?: number[];
 }
 
 export interface WheelOption {
   originalIndex: number;
   name: string;
+}
+
+export interface FeasibilityResult {
+  ok: boolean;
+  reason?: string;
 }
 
 export type DecodeResult =
@@ -45,6 +52,16 @@ function randomInt(maxExclusive: number): number {
     }
   }
   return Math.floor(Math.random() * maxExclusive);
+}
+
+function shuffleInPlace<T>(arr: T[]): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
 }
 
 /**
@@ -86,9 +103,71 @@ export function mergeParticipants(
 }
 
 /**
- * Validates that `assignment` is a bijection of [0..count-1] with zero fixed points.
+ * Checks whether two participants are blocked from exchanging gifts
+ * (either same person or sharing a non-zero household ID).
  */
-export function isValidDerangement(assignment: number[], count: number): boolean {
+export function isForbiddenPair(
+  giverIndex: number,
+  receiverIndex: number,
+  houses?: number[],
+): boolean {
+  if (giverIndex === receiverIndex) return true;
+  if (!houses) return false;
+  const gHouse = houses[giverIndex] ?? 0;
+  const rHouse = houses[receiverIndex] ?? 0;
+  return gHouse > 0 && gHouse === rHouse;
+}
+
+/**
+ * Checks if a valid Secret Santa assignment is mathematically possible
+ * given the participant count and optional household groups.
+ */
+export function checkHouseholdFeasibility(
+  count: number,
+  houses?: number[],
+): FeasibilityResult {
+  if (!Number.isInteger(count) || count < 2) {
+    return {
+      ok: false,
+      reason: 'Adiciona pelo menos 2 participantes para fazer o sorteio.',
+    };
+  }
+
+  if (!houses || houses.length === 0) {
+    return { ok: true };
+  }
+
+  const counts = new Map<number, number>();
+  for (let i = 0; i < count; i++) {
+    const h = houses[i] ?? 0;
+    if (h > 0) {
+      counts.set(h, (counts.get(h) ?? 0) + 1);
+    }
+  }
+
+  const maxAllowed = Math.floor(count / 2);
+  for (const [houseId, size] of counts.entries()) {
+    if (size > maxAllowed) {
+      const others = count - size;
+      return {
+        ok: false,
+        reason: `A Casa ${houseId} tem ${size} pessoas, mas só existem ${others} pessoas fora dela. Adiciona mais participantes noutras casas ou separa parte do grupo.`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Validates that `assignment` is a bijection of [0..count-1] with zero self-draws
+ * and zero same-household pairs.
+ */
+export function isValidDerangement(
+  assignment: number[],
+  count: number,
+  houses?: number[],
+): boolean {
   if (!Array.isArray(assignment) || count < 2 || assignment.length !== count) {
     return false;
   }
@@ -98,7 +177,7 @@ export function isValidDerangement(assignment: number[], count: number): boolean
     if (!Number.isInteger(target) || target < 0 || target >= count) {
       return false;
     }
-    if (target === i) {
+    if (isForbiddenPair(i, target, houses)) {
       return false;
     }
     if (seen.has(target)) {
@@ -110,37 +189,107 @@ export function isValidDerangement(assignment: number[], count: number): boolean
 }
 
 /**
- * Generates a uniformly random derangement of [0..count-1]:
- * every participant gives 1 gift, receives 1 gift, and never draws themselves.
+ * Generates a random valid Secret Santa assignment:
+ * every participant gives 1 gift, receives 1 gift, never draws themselves,
+ * and never draws anyone from the same household (`houses[i] > 0 && houses[i] === houses[j]`).
  */
-export function generateDerangement(count: number): number[] {
-  if (!Number.isInteger(count) || count < 2) {
-    throw new Error('São necessários pelo menos 2 participantes para o sorteio.');
+export function generateDerangement(count: number, houses?: number[]): number[] {
+  const feasibility = checkHouseholdFeasibility(count, houses);
+  if (!feasibility.ok) {
+    throw new Error(feasibility.reason ?? 'Não é possível gerar este sorteio.');
   }
 
-  const indices = Array.from({ length: count }, (_, i) => i);
+  const normalizedHouses =
+    houses && houses.length === count ? houses.map((h) => (h > 0 ? Math.trunc(h) : 0)) : undefined;
+  const hasAnyHouse = normalizedHouses?.some((h) => h > 0) ?? false;
 
-  for (let attempt = 0; attempt < 256; attempt++) {
+  if (!hasAnyHouse) {
+    const indices = Array.from({ length: count }, (_, i) => i);
+    for (let attempt = 0; attempt < 256; attempt++) {
+      shuffleInPlace(indices);
+      if (isValidDerangement(indices, count)) {
+        return [...indices];
+      }
+    }
+    // Guaranteed single-cycle fallback (Sattolo's algorithm)
+    const sattolo = Array.from({ length: count }, (_, i) => i);
     for (let i = count - 1; i > 0; i--) {
-      const j = randomInt(i + 1);
-      const tmp = indices[i];
-      indices[i] = indices[j];
-      indices[j] = tmp;
+      const j = randomInt(i);
+      const tmp = sattolo[i];
+      sattolo[i] = sattolo[j];
+      sattolo[j] = tmp;
     }
-    if (isValidDerangement(indices, count)) {
-      return [...indices];
-    }
+    return sattolo;
   }
 
-  // Guaranteed single-cycle fallback (Sattolo's algorithm) if rejection sampling ever exceeded 256 tries
-  const sattolo = Array.from({ length: count }, (_, i) => i);
-  for (let i = count - 1; i > 0; i--) {
-    const j = randomInt(i);
-    const tmp = sattolo[i];
-    sattolo[i] = sattolo[j];
-    sattolo[j] = tmp;
+  // Randomized MRV backtracking solver for household-constrained multipartite graphs
+  const allowedByGiver: number[][] = Array.from({ length: count }, (_, g) => {
+    const list: number[] = [];
+    for (let r = 0; r < count; r++) {
+      if (!isForbiddenPair(g, r, normalizedHouses)) {
+        list.push(r);
+      }
+    }
+    return list;
+  });
+
+  // Sort givers so most constrained (largest households) are placed first, with randomized tie-breaking
+  const giverOrder = Array.from({ length: count }, (_, i) => i);
+  shuffleInPlace(giverOrder);
+  giverOrder.sort((a, b) => allowedByGiver[a].length - allowedByGiver[b].length);
+
+  const assignment = new Array<number>(count).fill(-1);
+  const usedReceiver = new Array<boolean>(count).fill(false);
+
+  const backtrack = (step: number): boolean => {
+    if (step === count) {
+      return true;
+    }
+
+    // Dynamic MRV among remaining unassigned givers to avoid dead ends even on tight partitions
+    let bestPos = step;
+    let bestChoices: number[] | null = null;
+
+    for (let p = step; p < count; p++) {
+      const g = giverOrder[p];
+      const choices = allowedByGiver[g].filter((r) => !usedReceiver[r]);
+      if (choices.length === 0) {
+        return false;
+      }
+      if (bestChoices === null || choices.length < bestChoices.length) {
+        bestChoices = choices;
+        bestPos = p;
+        if (choices.length === 1) break;
+      }
+    }
+
+    // Swap chosen giver into `step`
+    const chosenGiver = giverOrder[bestPos];
+    giverOrder[bestPos] = giverOrder[step];
+    giverOrder[step] = chosenGiver;
+
+    const candidates = shuffleInPlace(bestChoices!);
+    for (const r of candidates) {
+      assignment[chosenGiver] = r;
+      usedReceiver[r] = true;
+      if (backtrack(step + 1)) {
+        return true;
+      }
+      usedReceiver[r] = false;
+      assignment[chosenGiver] = -1;
+    }
+
+    // Restore order on backtrack
+    giverOrder[bestPos] = giverOrder[step];
+    giverOrder[step] = chosenGiver;
+    return false;
+  };
+
+  if (!backtrack(0) || !isValidDerangement(assignment, count, normalizedHouses)) {
+    throw new Error('Não foi possível encontrar uma combinação válida para estas casas.');
   }
-  return sattolo;
+
+  return assignment;
 }
 
 function fnv1a32(data: Uint8Array): number {
@@ -161,7 +310,6 @@ function createKeystream(salt: Uint8Array, length: number): Uint8Array {
   let state = fnv1a32(seedInput) || 0x9e3779b9;
   const stream = new Uint8Array(length);
   for (let i = 0; i < length; i++) {
-    // xorshift32
     state ^= state << 13;
     state ^= state >>> 17;
     state ^= state << 5;
@@ -206,7 +354,11 @@ function bytesToHex(bytes: Uint8Array): string {
     .join('');
 }
 
-export function createDraw(participants: string[], title?: string): {
+export function createDraw(
+  participants: string[],
+  title?: string,
+  houses?: number[],
+): {
   draw: SecretSantaDraw;
   token: string;
 } {
@@ -215,7 +367,26 @@ export function createDraw(participants: string[], title?: string): {
     throw new Error('Adiciona pelo menos 2 participantes diferentes.');
   }
 
-  const assignment = generateDerangement(cleaned.length);
+  let normalizedHouses: number[] | undefined;
+  if (houses && houses.length === participants.length) {
+    // Align houses with deduplicated participant list by first occurrence
+    const seen = new Set<string>();
+    const aligned: number[] = [];
+    for (let i = 0; i < participants.length; i++) {
+      const normalizedName = participants[i].replace(/\s+/g, ' ').trim();
+      if (!normalizedName) continue;
+      const key = normalizedName.toLocaleLowerCase('pt-PT');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const h = houses[i] ?? 0;
+      aligned.push(Number.isInteger(h) && h > 0 ? h : 0);
+    }
+    if (aligned.some((h) => h > 0)) {
+      normalizedHouses = aligned;
+    }
+  }
+
+  const assignment = generateDerangement(cleaned.length, normalizedHouses);
   const salt = randomBytes(4);
   const trimmedTitle = title?.trim() || undefined;
 
@@ -225,6 +396,7 @@ export function createDraw(participants: string[], title?: string): {
     title: trimmedTitle,
     participants: cleaned,
     assignment,
+    houses: normalizedHouses,
   };
 
   const token = encodeDrawToken(draw, salt);
@@ -233,7 +405,7 @@ export function createDraw(participants: string[], title?: string): {
 
 export function encodeDrawToken(draw: SecretSantaDraw, customSalt?: Uint8Array): string {
   const salt = customSalt ?? randomBytes(4);
-  const payloadObj: { v: 1; t?: string; p: string[]; m: number[] } = {
+  const payloadObj: { v: 1; t?: string; p: string[]; m: number[]; h?: number[] } = {
     v: 1,
     p: draw.participants,
     m: draw.assignment,
@@ -241,11 +413,13 @@ export function encodeDrawToken(draw: SecretSantaDraw, customSalt?: Uint8Array):
   if (draw.title) {
     payloadObj.t = draw.title;
   }
+  if (draw.houses && draw.houses.some((h) => h > 0)) {
+    payloadObj.h = draw.houses;
+  }
 
   const jsonBytes = new TextEncoder().encode(JSON.stringify(payloadObj));
   const chk = checksum16(jsonBytes);
 
-  // Plain buffer: [MAGIC_0, MAGIC_1, chkHi, chkLo, ...jsonBytes]
   const plain = new Uint8Array(4 + jsonBytes.length);
   plain[0] = MAGIC_0;
   plain[1] = MAGIC_1;
@@ -298,15 +472,31 @@ export function decodeDrawToken(token: string): DecodeResult {
       t?: unknown;
       p?: unknown;
       m?: unknown;
+      h?: unknown;
     };
 
     if (
       parsed.v !== 1 ||
       !Array.isArray(parsed.p) ||
       !Array.isArray(parsed.m) ||
-      parsed.p.some((x) => typeof x !== 'string' || !x.trim()) ||
-      !isValidDerangement(parsed.m as number[], parsed.p.length)
+      parsed.p.some((x) => typeof x !== 'string' || !x.trim())
     ) {
+      return { ok: false, error: 'Os dados do sorteio neste link são inválidos.' };
+    }
+
+    let houses: number[] | undefined;
+    if (parsed.h !== undefined) {
+      if (
+        !Array.isArray(parsed.h) ||
+        parsed.h.length !== parsed.p.length ||
+        parsed.h.some((x) => typeof x !== 'number' || !Number.isInteger(x) || x < 0)
+      ) {
+        return { ok: false, error: 'As regras de casa neste link são inválidas.' };
+      }
+      houses = parsed.h as number[];
+    }
+
+    if (!isValidDerangement(parsed.m as number[], parsed.p.length, houses)) {
       return { ok: false, error: 'Os dados do sorteio neste link são inválidos.' };
     }
 
@@ -318,6 +508,7 @@ export function decodeDrawToken(token: string): DecodeResult {
         title: typeof parsed.t === 'string' && parsed.t.trim() ? parsed.t.trim() : undefined,
         participants: parsed.p,
         assignment: parsed.m as number[],
+        houses,
       },
     };
   } catch {
@@ -347,26 +538,37 @@ export function buildShareUrl(origin: string, pathname: string, token: string): 
 
 /**
  * Returns the list of eligible names on the roulette wheel for `giverIndex`
- * (always excluding `giverIndex`), plus the exact slice index of their assigned match.
+ * (excluding `giverIndex` AND anyone from the same household),
+ * plus the excluded household members' names and the exact target slice index.
  */
 export function getWheelOptionsForGiver(
   draw: SecretSantaDraw,
   giverIndex: number,
-): { options: WheelOption[]; targetSliceIndex: number; receiverName: string } {
+): {
+  options: WheelOption[];
+  targetSliceIndex: number;
+  receiverName: string;
+  excludedHouseholdNames: string[];
+} {
   if (giverIndex < 0 || giverIndex >= draw.participants.length) {
     throw new Error('Participante inválido.');
   }
 
   const receiverIndex = draw.assignment[giverIndex];
-  if (receiverIndex === giverIndex) {
-    throw new Error('Erro de integridade: participante sorteado a si próprio.');
+  if (isForbiddenPair(giverIndex, receiverIndex, draw.houses)) {
+    throw new Error('Erro de integridade: par proibido detetado no sorteio.');
   }
 
   const options: WheelOption[] = [];
+  const excludedHouseholdNames: string[] = [];
   let targetSliceIndex = -1;
 
   for (let i = 0; i < draw.participants.length; i++) {
     if (i === giverIndex) continue;
+    if (isForbiddenPair(giverIndex, i, draw.houses)) {
+      excludedHouseholdNames.push(draw.participants[i]);
+      continue;
+    }
     if (i === receiverIndex) {
       targetSliceIndex = options.length;
     }
@@ -384,6 +586,7 @@ export function getWheelOptionsForGiver(
     options,
     targetSliceIndex,
     receiverName: draw.participants[receiverIndex],
+    excludedHouseholdNames,
   };
 }
 
@@ -404,7 +607,6 @@ export function computeTargetRotation(
   const clampedJitter = Math.max(-0.22, Math.min(0.22, jitter));
   const sliceCenter = targetSliceIndex * sliceAngle + sliceAngle / 2 + clampedJitter * sliceAngle;
 
-  // Desired final angle mod 360 so that sliceCenter + finalRotation ≡ 0 (mod 360)
   const targetMod = ((360 - (sliceCenter % 360)) + 360) % 360;
   const currentMod = ((currentRotation % 360) + 360) % 360;
   const deltaMod = ((targetMod - currentMod) + 360) % 360;

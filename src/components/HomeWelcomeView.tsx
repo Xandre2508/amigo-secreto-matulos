@@ -49,8 +49,8 @@ export function HomeWelcomeView({ onStartOrganizer }: HomeWelcomeViewProps) {
               <ShieldCheck size={18} />
             </span>
             <div>
-              <strong>2. Sem auto-prendas</strong>
-              <span>O algoritmo garante que nunca te calhas a ti próprio.</span>
+              <strong>2. Sem mesma casa</strong>
+              <span>Ninguém tira a si próprio nem familiares da mesma casa (pais e filhos).</span>
             </div>
           </div>
 
