@@ -18,11 +18,18 @@ export interface LastCreatedDraw {
   updatedAt: number;
 }
 
+export interface OrganizerDraft {
+  title: string;
+  participants: Array<{ name: string; house: number }>;
+}
+
 const STORAGE_PREFIX = 'amigo-secreto:lock:v2:';
 const COOKIE_PREFIX = 'amigo_lock_';
 const LAST_SESSION_KEY = 'amigo-secreto:last-session:v1';
 const LAST_SESSION_COOKIE = 'amigo_last_session';
 const LAST_CREATED_KEY = 'amigo-secreto:last-created:v1';
+const LAST_CREATED_COOKIE = 'amigo_last_created';
+const ORGANIZER_DRAFT_KEY = 'amigo-secreto:draft:v1';
 
 function storageKey(drawId: string): string {
   return `${STORAGE_PREFIX}${drawId}`;
@@ -56,6 +63,15 @@ function writeToWebStorage(storage: Storage | undefined, key: string, value: unk
     storage.setItem(key, JSON.stringify(value));
   } catch {
     // Ignore quota or privacy mode errors
+  }
+}
+
+function removeFromWebStorage(storage: Storage | undefined, key: string): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -127,7 +143,6 @@ function persistEverywhere(drawId: string, value: DrawIdentityLock): void {
 
 /**
  * Loads the permanently locked participant identity for `drawId` on this browser.
- * Checks localStorage, sessionStorage, and cookie so normal tab/history clears are still guarded.
  */
 export function loadIdentityLock(drawId: string, participantCount: number): DrawIdentityLock | null {
   const key = storageKey(drawId);
@@ -158,7 +173,6 @@ export function loadIdentityLock(drawId: string, participantCount: number): Draw
 
 /**
  * Permanently locks this browser to `giverIndex` for `drawId`.
- * If already locked to another participant, refuses to switch and returns the existing lock.
  */
 export function lockIdentity(
   drawId: string,
@@ -178,9 +192,6 @@ export function lockIdentity(
   return next;
 }
 
-/**
- * Records that the locked participant has completed spinning the roulette wheel.
- */
 export function markSpinCompleted(drawId: string, participantCount: number): DrawIdentityLock | null {
   const existing = loadIdentityLock(drawId, participantCount);
   if (existing === null) return null;
@@ -192,10 +203,6 @@ export function markSpinCompleted(drawId: string, participantCount: number): Dra
   return updated;
 }
 
-/**
- * Saves the most recent draw link opened by the participant so going back to `/`
- * or reopening the site root preserves one-click access to their locked session.
- */
 export function saveLastDrawSession(session: LastDrawSession): void {
   if (typeof window !== 'undefined') {
     writeToWebStorage(window.localStorage, LAST_SESSION_KEY, session);
@@ -236,20 +243,68 @@ export function loadLastDrawSession(): LastDrawSession | null {
   return null;
 }
 
-/**
- * Remembers the last Secret Santa draw created by the organizer on this browser.
- */
 export function saveLastCreatedDraw(created: LastCreatedDraw): void {
   if (typeof window !== 'undefined') {
     writeToWebStorage(window.localStorage, LAST_CREATED_KEY, created);
+    writeToWebStorage(window.sessionStorage, LAST_CREATED_KEY, created);
   }
+  writeRawCookie(LAST_CREATED_COOKIE, JSON.stringify(created));
 }
 
 export function loadLastCreatedDraw(): LastCreatedDraw | null {
-  if (typeof window === 'undefined') return null;
-  const parsed = readJsonFromWebStorage<LastCreatedDraw>(window.localStorage, LAST_CREATED_KEY);
-  if (parsed && typeof parsed.token === 'string' && parsed.token.trim()) {
-    return parsed;
+  const fromLocal =
+    typeof window !== 'undefined'
+      ? readJsonFromWebStorage<LastCreatedDraw>(window.localStorage, LAST_CREATED_KEY)
+      : null;
+  if (fromLocal && typeof fromLocal.token === 'string' && fromLocal.token.trim()) {
+    return fromLocal;
   }
+
+  const fromSession =
+    typeof window !== 'undefined'
+      ? readJsonFromWebStorage<LastCreatedDraw>(window.sessionStorage, LAST_CREATED_KEY)
+      : null;
+  if (fromSession && typeof fromSession.token === 'string' && fromSession.token.trim()) {
+    return fromSession;
+  }
+
+  const rawCookie = readRawCookie(LAST_CREATED_COOKIE);
+  if (rawCookie) {
+    try {
+      const parsed = JSON.parse(rawCookie) as Partial<LastCreatedDraw>;
+      if (typeof parsed.token === 'string' && parsed.token.trim()) {
+        return parsed as LastCreatedDraw;
+      }
+    } catch {
+      return null;
+    }
+  }
+
   return null;
+}
+
+export function saveOrganizerDraft(draft: OrganizerDraft): void {
+  if (typeof window !== 'undefined') {
+    writeToWebStorage(window.localStorage, ORGANIZER_DRAFT_KEY, draft);
+  }
+}
+
+export function loadOrganizerDraft(): OrganizerDraft | null {
+  if (typeof window === 'undefined') return null;
+  const parsed = readJsonFromWebStorage<OrganizerDraft>(window.localStorage, ORGANIZER_DRAFT_KEY);
+  if (!parsed || typeof parsed.title !== 'string' || !Array.isArray(parsed.participants)) {
+    return null;
+  }
+  return {
+    title: parsed.title,
+    participants: parsed.participants.filter(
+      (p) => p && typeof p.name === 'string' && p.name.trim() && typeof p.house === 'number',
+    ),
+  };
+}
+
+export function clearOrganizerDraft(): void {
+  if (typeof window !== 'undefined') {
+    removeFromWebStorage(window.localStorage, ORGANIZER_DRAFT_KEY);
+  }
 }

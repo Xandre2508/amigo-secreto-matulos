@@ -5,22 +5,33 @@ import { ParticipantView } from './components/ParticipantView';
 import { decodeDrawToken, extractTokenFromLocation } from './lib/secretSanta';
 import { loadLastCreatedDraw, loadLastDrawSession } from './lib/storage';
 
-function readTokenFromWindow(): string | null {
-  if (typeof window === 'undefined') return null;
-  return extractTokenFromLocation(window.location.search, window.location.hash);
+type HomeScreen = 'welcome' | 'create' | 'recover';
+
+function readRouteFromWindow(): { token: string | null; homeScreen: HomeScreen } {
+  if (typeof window === 'undefined') {
+    return { token: null, homeScreen: 'welcome' };
+  }
+  const token = extractTokenFromLocation(window.location.search, window.location.hash);
+  if (token) {
+    return { token, homeScreen: 'welcome' };
+  }
+  if (window.location.hash === '#criar') {
+    return { token: null, homeScreen: 'create' };
+  }
+  if (window.location.hash === '#partilhar') {
+    return { token: null, homeScreen: 'recover' };
+  }
+  return { token: null, homeScreen: 'welcome' };
 }
 
 export function App() {
-  const [token, setToken] = useState<string | null>(() => readTokenFromWindow());
-  const [homeScreen, setHomeScreen] = useState<'welcome' | 'create' | 'recover'>('welcome');
+  const [route, setRoute] = useState<{ token: string | null; homeScreen: HomeScreen }>(() =>
+    readRouteFromWindow(),
+  );
 
   useEffect(() => {
     const handlePopState = () => {
-      const nextToken = readTokenFromWindow();
-      setToken(nextToken);
-      if (!nextToken) {
-        setHomeScreen('welcome');
-      }
+      setRoute(readRouteFromWindow());
     };
     window.addEventListener('popstate', handlePopState);
     window.addEventListener('hashchange', handlePopState);
@@ -29,6 +40,8 @@ export function App() {
       window.removeEventListener('hashchange', handlePopState);
     };
   }, []);
+
+  const { token, homeScreen } = route;
 
   const lastSession = useMemo(() => {
     if (token !== null) return null;
@@ -44,38 +57,47 @@ export function App() {
     return decodeDrawToken(candidate.token).ok ? candidate : null;
   }, [token, homeScreen]);
 
-  const handleOpenToken = (nextToken: string) => {
-    const nextUrl = `${window.location.pathname}?s=${nextToken}`;
-    window.history.pushState(null, '', nextUrl);
-    setToken(nextToken);
+  const navigateHomeScreen = (nextScreen: HomeScreen) => {
+    const basePath = window.location.pathname || '/';
+    const hash = nextScreen === 'create' ? '#criar' : nextScreen === 'recover' ? '#partilhar' : '';
+    window.history.pushState(null, '', `${basePath}${hash}`);
+    setRoute({ token: null, homeScreen: nextScreen });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleGoHome = () => {
-    window.history.pushState(null, '', window.location.pathname || '/');
-    setToken(null);
-    setHomeScreen('welcome');
+  const handleOpenToken = (nextToken: string) => {
+    const nextUrl = `${window.location.pathname || '/'}?s=${nextToken}`;
+    window.history.pushState(null, '', nextUrl);
+    setRoute({ token: nextToken, homeScreen: 'welcome' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
     <main className="app-root">
       {token ? (
-        <ParticipantView key={token} token={token} onGoHome={handleGoHome} />
+        <ParticipantView
+          key={token}
+          token={token}
+          onGoHome={() => navigateHomeScreen('welcome')}
+        />
       ) : homeScreen === 'welcome' ? (
         <HomeWelcomeView
           lastSession={lastSession}
           lastCreatedDraw={lastCreatedDraw}
           onResumeToken={handleOpenToken}
-          onStartOrganizer={() => setHomeScreen('create')}
-          onOpenLastCreated={() => setHomeScreen('recover')}
+          onStartOrganizer={() => navigateHomeScreen('create')}
+          onOpenLastCreated={() => navigateHomeScreen('recover')}
         />
       ) : (
         <CreateDrawView
           key={homeScreen}
           initialToken={homeScreen === 'recover' ? lastCreatedDraw?.token : null}
+          onDrawGenerated={() => {
+            const basePath = window.location.pathname || '/';
+            window.history.replaceState(null, '', `${basePath}#partilhar`);
+          }}
           onOpenToken={handleOpenToken}
-          onBackHome={() => setHomeScreen('welcome')}
+          onBackHome={() => navigateHomeScreen('welcome')}
         />
       )}
     </main>

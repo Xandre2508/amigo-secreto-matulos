@@ -1,4 +1,18 @@
-import { ArrowRight, Gift, Lock, Share2, ShieldCheck, Sparkles, UserCheck, Users } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Gift,
+  Link2,
+  Lock,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { buildShareUrl } from '../lib/secretSanta';
 import { LastCreatedDraw, LastDrawSession } from '../lib/storage';
 import { MatulosLogo } from './MatulosLogo';
 
@@ -17,6 +31,38 @@ export function HomeWelcomeView({
   onStartOrganizer,
   onOpenLastCreated,
 }: HomeWelcomeViewProps) {
+  const [copiedCreated, setCopiedCreated] = useState(false);
+
+  const createdShareUrl = lastCreatedDraw
+    ? buildShareUrl(window.location.origin, window.location.pathname, lastCreatedDraw.token)
+    : '';
+
+  const createdWhatsappUrl = createdShareUrl
+    ? `https://wa.me/?text=${encodeURIComponent(
+        `🎄 *${lastCreatedDraw?.title || 'Amigo Secreto — Família Matulos'}*\nAbre este link, escolhe o teu nome (atenção: depois fica bloqueado no teu browser!) e gira a roleta:\n${createdShareUrl}`,
+      )}`
+    : '';
+
+  const handleCopyCreated = async () => {
+    if (!createdShareUrl) return;
+    try {
+      await navigator.clipboard.writeText(createdShareUrl);
+      setCopiedCreated(true);
+      window.setTimeout(() => setCopiedCreated(false), 2500);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = createdShareUrl;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedCreated(true);
+      window.setTimeout(() => setCopiedCreated(false), 2500);
+    }
+  };
+
   return (
     <div className="page-shell">
       {lastSession && (
@@ -51,6 +97,66 @@ export function HomeWelcomeView({
                 : 'Voltar ao sorteio'}
             </span>
           </button>
+        </section>
+      )}
+
+      {lastCreatedDraw && (
+        <section className="card created-draw-card" aria-label="Último link criado">
+          <div className="resume-session-header">
+            <div className="created-draw-icon">
+              <Link2 size={22} />
+            </div>
+            <div>
+              <span className="created-draw-badge">Último sorteio que criaste</span>
+              <h2 className="section-title">{lastCreatedDraw.title || 'Família Matulos'}</h2>
+              <p className="section-subtitle">
+                {lastCreatedDraw.participantCount} participantes · O link continua guardado aqui
+                mesmo depois de voltares atrás.
+              </p>
+            </div>
+          </div>
+
+          <div className="share-url-row">
+            <input
+              type="text"
+              readOnly
+              aria-label="Link do último sorteio gerado"
+              value={createdShareUrl}
+              className="text-input share-url-input"
+              onClick={(e) => e.currentTarget.select()}
+            />
+            <button type="button" className="btn btn-primary" onClick={handleCopyCreated}>
+              {copiedCreated ? <Check size={17} /> : <Copy size={17} />}
+              <span>{copiedCreated ? 'Copiado!' : 'Copiar Link'}</span>
+            </button>
+          </div>
+
+          <div className="share-actions-grid">
+            <a
+              href={createdWhatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-whatsapp"
+            >
+              <Share2 size={17} />
+              <span>Enviar no WhatsApp</span>
+            </a>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => onResumeToken(lastCreatedDraw.token)}
+            >
+              <Gift size={17} />
+              <span>Abrir roleta deste sorteio</span>
+            </button>
+          </div>
+
+          <div className="subtle-footer">
+            <button type="button" className="text-btn" onClick={onOpenLastCreated}>
+              Editar participantes ou baralhar novo sorteio
+            </button>
+          </div>
         </section>
       )}
 
@@ -114,26 +220,12 @@ export function HomeWelcomeView({
         <div className="welcome-actions">
           <button
             type="button"
-            className={`btn btn-lg btn-full ${lastSession ? 'btn-secondary' : 'btn-primary'}`}
+            className={`btn btn-lg btn-full ${lastSession || lastCreatedDraw ? 'btn-secondary' : 'btn-primary'}`}
             onClick={onStartOrganizer}
           >
             <span>Organizar Novo Sorteio da Família Matulos</span>
             <ArrowRight size={18} />
           </button>
-
-          {lastCreatedDraw && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-full"
-              onClick={onOpenLastCreated}
-            >
-              <Share2 size={16} />
-              <span>
-                Recuperar link que criei ({lastCreatedDraw.title || 'Família Matulos'} ·{' '}
-                {lastCreatedDraw.participantCount} pessoas)
-              </span>
-            </button>
-          )}
         </div>
       </section>
     </div>

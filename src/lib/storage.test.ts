@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  clearOrganizerDraft,
   loadIdentityLock,
   loadLastCreatedDraw,
   loadLastDrawSession,
+  loadOrganizerDraft,
   lockIdentity,
   markSpinCompleted,
   saveLastCreatedDraw,
   saveLastDrawSession,
+  saveOrganizerDraft,
 } from './storage';
 
 function createMemoryStorage(): Storage {
@@ -115,7 +118,7 @@ describe('permanent browser identity lock and session persistence', () => {
     });
   });
 
-  it('persists the last created draw for the organizer', () => {
+  it('persists the last created draw across storage clears via cookie', () => {
     saveLastCreatedDraw({
       token: 'tok_org',
       title: 'Natal da Família Matulos',
@@ -123,7 +126,24 @@ describe('permanent browser identity lock and session persistence', () => {
       updatedAt: 999,
     });
 
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+
     expect(loadLastCreatedDraw()?.token).toBe('tok_org');
     expect(loadLastCreatedDraw()?.participantCount).toBe(6);
+  });
+
+  it('persists and clears organizer draft participants and houses', () => {
+    saveOrganizerDraft({
+      title: 'Natal da Família Matulos',
+      participants: [
+        { name: 'Pai', house: 1 },
+        { name: 'Mãe', house: 1 },
+      ],
+    });
+
+    expect(loadOrganizerDraft()?.participants).toHaveLength(2);
+    clearOrganizerDraft();
+    expect(loadOrganizerDraft()).toBeNull();
   });
 });

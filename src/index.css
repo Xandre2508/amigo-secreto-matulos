@@ -956,6 +956,33 @@ input {
   color: var(--accent-coral);
 }
 
+.created-draw-card {
+  gap: 16px;
+  background: linear-gradient(155deg, #ffffff 0%, #edf5f1 100%);
+  border: 1.5px solid #96c5af;
+}
+
+.created-draw-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--accent-coral);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+
+.created-draw-badge {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--bg-spruce);
+}
+
 .welcome-actions {
   display: flex;
   flex-direction: column;

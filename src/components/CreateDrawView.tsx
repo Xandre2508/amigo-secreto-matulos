@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -22,11 +22,17 @@ import {
   mergeParticipants,
   parseParticipantInput,
 } from '../lib/secretSanta';
-import { saveLastCreatedDraw } from '../lib/storage';
+import {
+  clearOrganizerDraft,
+  loadOrganizerDraft,
+  saveLastCreatedDraw,
+  saveOrganizerDraft,
+} from '../lib/storage';
 import { MatulosLogo } from './MatulosLogo';
 
 interface CreateDrawViewProps {
   initialToken?: string | null;
+  onDrawGenerated?: () => void;
   onOpenToken: (token: string) => void;
   onBackHome: () => void;
 }
@@ -50,25 +56,36 @@ function getHouseColor(houseId: number): string {
   return HOUSE_COLORS[(houseId - 1) % HOUSE_COLORS.length];
 }
 
-export function CreateDrawView({ initialToken, onOpenToken, onBackHome }: CreateDrawViewProps) {
+export function CreateDrawView({
+  initialToken,
+  onDrawGenerated,
+  onOpenToken,
+  onBackHome,
+}: CreateDrawViewProps) {
   const initialDecoded = useMemo(() => {
     if (!initialToken) return null;
     const res = decodeDrawToken(initialToken);
     return res.ok ? res.draw : null;
   }, [initialToken]);
 
+  const savedDraft = useMemo(
+    () => (initialToken ? null : loadOrganizerDraft()),
+    [initialToken],
+  );
+
   const [title, setTitle] = useState(
-    () => initialDecoded?.title ?? 'Natal da Família Matulos',
+    () => initialDecoded?.title ?? savedDraft?.title ?? 'Natal da Família Matulos',
   );
   const [nameInput, setNameInput] = useState('');
-  const [participants, setParticipants] = useState<ParticipantDraft[]>(() =>
-    initialDecoded
-      ? initialDecoded.participants.map((name, idx) => ({
-          name,
-          house: initialDecoded.houses?.[idx] ?? 0,
-        }))
-      : [],
-  );
+  const [participants, setParticipants] = useState<ParticipantDraft[]>(() => {
+    if (initialDecoded) {
+      return initialDecoded.participants.map((name, idx) => ({
+        name,
+        house: initialDecoded.houses?.[idx] ?? 0,
+      }));
+    }
+    return savedDraft?.participants ?? [];
+  });
   const [feedback, setFeedback] = useState<string | null>(null);
   const [generatedToken, setGeneratedToken] = useState<string | null>(() =>
     initialDecoded && initialToken ? initialToken : null,
@@ -76,6 +93,15 @@ export function CreateDrawView({ initialToken, onOpenToken, onBackHome }: Create
   const [copied, setCopied] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (generatedToken) return;
+    if (participants.length === 0 && title === 'Natal da Família Matulos') {
+      clearOrganizerDraft();
+      return;
+    }
+    saveOrganizerDraft({ title, participants });
+  }, [title, participants, generatedToken]);
 
   const addNamesFromRaw = (raw: string): ParticipantDraft[] => {
     const parsed = parseParticipantInput(raw);
@@ -190,9 +216,11 @@ export function CreateDrawView({ initialToken, onOpenToken, onBackHome }: Create
         participantCount: draw.participants.length,
         updatedAt: Date.now(),
       });
+      clearOrganizerDraft();
       setGeneratedToken(token);
       setCopied(false);
       setFeedback(null);
+      onDrawGenerated?.();
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Erro ao criar o sorteio.');
     }
