@@ -923,6 +923,45 @@ input {
   gap: 22px;
 }
 
+.resume-session-card {
+  gap: 16px;
+  background: linear-gradient(155deg, #fffdf9 0%, #f3ece1 100%);
+  border: 1.5px solid var(--accent-gold);
+}
+
+.resume-session-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.resume-session-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--bg-spruce);
+  color: #f3c15a;
+  display: grid;
+  place-items: center;
+}
+
+.resume-session-badge {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-coral);
+}
+
+.welcome-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .welcome-hero {
   display: flex;
   flex-direction: column;

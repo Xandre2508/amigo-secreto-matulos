@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
@@ -17,6 +17,7 @@ import {
   loadIdentityLock,
   lockIdentity,
   markSpinCompleted,
+  saveLastDrawSession,
 } from '../lib/storage';
 import { MatulosLogo } from './MatulosLogo';
 import { RouletteWheel } from './RouletteWheel';
@@ -51,6 +52,17 @@ export function ParticipantView({ token, onGoHome }: ParticipantViewProps) {
     [draw, lockedIndex],
   );
 
+  useEffect(() => {
+    if (!decoded.ok || !draw) return;
+    saveLastDrawSession({
+      token,
+      drawId: draw.id,
+      title: draw.title,
+      lockedGiverName: lockedIndex !== null ? draw.participants[lockedIndex] : undefined,
+      updatedAt: Date.now(),
+    });
+  }, [decoded.ok, draw, token, lockedIndex]);
+
   if (!decoded.ok || !draw) {
     return (
       <div className="page-shell">
@@ -70,6 +82,13 @@ export function ParticipantView({ token, onGoHome }: ParticipantViewProps) {
 
   const handleConfirmPermanentIdentity = (index: number) => {
     const locked = lockIdentity(draw.id, index, draw.participants.length);
+    saveLastDrawSession({
+      token,
+      drawId: draw.id,
+      title: draw.title,
+      lockedGiverName: draw.participants[locked.lockedGiverIndex],
+      updatedAt: Date.now(),
+    });
     setIdentityLock(locked);
     setPendingIndex(null);
     setIsSpinning(false);
@@ -279,7 +298,7 @@ export function ParticipantView({ token, onGoHome }: ParticipantViewProps) {
                 onClick={onGoHome}
                 disabled={isSpinning}
               >
-                Página inicial da Família Matulos
+                Página inicial (a tua sessão fica guardada)
               </button>
             </div>
           </section>

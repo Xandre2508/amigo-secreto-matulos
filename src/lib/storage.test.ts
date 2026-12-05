@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadIdentityLock, lockIdentity, markSpinCompleted } from './storage';
+import {
+  loadIdentityLock,
+  loadLastCreatedDraw,
+  loadLastDrawSession,
+  lockIdentity,
+  markSpinCompleted,
+  saveLastCreatedDraw,
+  saveLastDrawSession,
+} from './storage';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -25,7 +33,7 @@ function createMemoryStorage(): Storage {
   };
 }
 
-describe('permanent browser identity lock', () => {
+describe('permanent browser identity lock and session persistence', () => {
   beforeEach(() => {
     const localStorage = createMemoryStorage();
     const sessionStorage = createMemoryStorage();
@@ -61,7 +69,6 @@ describe('permanent browser identity lock', () => {
     const first = lockIdentity('draw1', 2, 5);
     expect(first).toEqual({ lockedGiverIndex: 2, hasSpun: false });
 
-    // Attempting to lock to a different person for the same draw must keep index 2
     const attemptSwitch = lockIdentity('draw1', 4, 5);
     expect(attemptSwitch).toEqual({ lockedGiverIndex: 2, hasSpun: false });
     expect(loadIdentityLock('draw1', 5)).toEqual({ lockedGiverIndex: 2, hasSpun: false });
@@ -74,8 +81,9 @@ describe('permanent browser identity lock', () => {
     window.localStorage.clear();
     const restored = loadIdentityLock('draw2', 4);
     expect(restored).toEqual({ lockedGiverIndex: 1, hasSpun: true });
-    // And re-hydrates localStorage automatically
-    expect(window.localStorage.getItem('amigo-secreto:lock:v2:draw2')).toContain('"lockedGiverIndex":1');
+    expect(window.localStorage.getItem('amigo-secreto:lock:v2:draw2')).toContain(
+      '"lockedGiverIndex":1',
+    );
   });
 
   it('isolates locks per draw ID', () => {
@@ -83,5 +91,39 @@ describe('permanent browser identity lock', () => {
     lockIdentity('drawB', 2, 3);
     expect(loadIdentityLock('drawA', 3)?.lockedGiverIndex).toBe(0);
     expect(loadIdentityLock('drawB', 3)?.lockedGiverIndex).toBe(2);
+  });
+
+  it('persists the active draw session across storage and cookies when navigating back', () => {
+    saveLastDrawSession({
+      token: 'tok_abc',
+      drawId: 'draw1',
+      title: 'Natal da Família Matulos',
+      lockedGiverName: 'Alexandre',
+      updatedAt: 12345,
+    });
+
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+
+    const restored = loadLastDrawSession();
+    expect(restored).toEqual({
+      token: 'tok_abc',
+      drawId: 'draw1',
+      title: 'Natal da Família Matulos',
+      lockedGiverName: 'Alexandre',
+      updatedAt: 12345,
+    });
+  });
+
+  it('persists the last created draw for the organizer', () => {
+    saveLastCreatedDraw({
+      token: 'tok_org',
+      title: 'Natal da Família Matulos',
+      participantCount: 6,
+      updatedAt: 999,
+    });
+
+    expect(loadLastCreatedDraw()?.token).toBe('tok_org');
+    expect(loadLastCreatedDraw()?.participantCount).toBe(6);
   });
 });

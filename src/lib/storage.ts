@@ -3,8 +3,26 @@ export interface DrawIdentityLock {
   hasSpun: boolean;
 }
 
+export interface LastDrawSession {
+  token: string;
+  drawId: string;
+  title?: string;
+  lockedGiverName?: string;
+  updatedAt: number;
+}
+
+export interface LastCreatedDraw {
+  token: string;
+  title?: string;
+  participantCount: number;
+  updatedAt: number;
+}
+
 const STORAGE_PREFIX = 'amigo-secreto:lock:v2:';
 const COOKIE_PREFIX = 'amigo_lock_';
+const LAST_SESSION_KEY = 'amigo-secreto:last-session:v1';
+const LAST_SESSION_COOKIE = 'amigo_last_session';
+const LAST_CREATED_KEY = 'amigo-secreto:last-created:v1';
 
 function storageKey(drawId: string): string {
   return `${STORAGE_PREFIX}${drawId}`;
@@ -32,7 +50,7 @@ function readFromWebStorage(storage: Storage | undefined, key: string): DrawIden
   }
 }
 
-function writeToWebStorage(storage: Storage | undefined, key: string, value: DrawIdentityLock): void {
+function writeToWebStorage(storage: Storage | undefined, key: string, value: unknown): void {
   if (!storage) return;
   try {
     storage.setItem(key, JSON.stringify(value));
@@ -41,23 +59,26 @@ function writeToWebStorage(storage: Storage | undefined, key: string, value: Dra
   }
 }
 
-function readFromCookie(name: string): DrawIdentityLock | null {
+function readJsonFromWebStorage<T>(storage: Storage | undefined, key: string): T | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+function readRawCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
   try {
     const entries = document.cookie ? document.cookie.split('; ') : [];
     for (const entry of entries) {
       const eqIdx = entry.indexOf('=');
       if (eqIdx === -1) continue;
-      const k = entry.slice(0, eqIdx);
-      if (k !== name) continue;
-      const v = decodeURIComponent(entry.slice(eqIdx + 1));
-      const [idxStr, spunStr] = v.split(':');
-      const idx = Number.parseInt(idxStr, 10);
-      if (Number.isInteger(idx)) {
-        return {
-          lockedGiverIndex: idx,
-          hasSpun: spunStr === '1',
-        };
+      if (entry.slice(0, eqIdx) === name) {
+        return decodeURIComponent(entry.slice(eqIdx + 1));
       }
     }
     return null;
@@ -66,14 +87,33 @@ function readFromCookie(name: string): DrawIdentityLock | null {
   }
 }
 
-function writeToCookie(name: string, value: DrawIdentityLock): void {
+function writeRawCookie(name: string, rawValue: string): void {
   if (typeof document === 'undefined') return;
   try {
-    const encoded = encodeURIComponent(`${value.lockedGiverIndex}:${value.hasSpun ? '1' : '0'}`);
+    const encoded = encodeURIComponent(rawValue);
+    if (encoded.length > 3600) return;
     document.cookie = `${name}=${encoded}; max-age=31536000; path=/; SameSite=Lax`;
   } catch {
     // Ignore restricted cookie environments
   }
+}
+
+function readFromCookie(name: string): DrawIdentityLock | null {
+  const v = readRawCookie(name);
+  if (!v) return null;
+  const [idxStr, spunStr] = v.split(':');
+  const idx = Number.parseInt(idxStr, 10);
+  if (Number.isInteger(idx)) {
+    return {
+      lockedGiverIndex: idx,
+      hasSpun: spunStr === '1',
+    };
+  }
+  return null;
+}
+
+function writeToCookie(name: string, value: DrawIdentityLock): void {
+  writeRawCookie(name, `${value.lockedGiverIndex}:${value.hasSpun ? '1' : '0'}`);
 }
 
 function persistEverywhere(drawId: string, value: DrawIdentityLock): void {
@@ -104,7 +144,6 @@ export function loadIdentityLock(drawId: string, participantCount: number): Draw
 
   if (candidates.length === 0) return null;
 
-  // Prefer spun=true if one store is slightly newer than another for the same identity
   const primary = candidates[0];
   const merged: DrawIdentityLock = {
     lockedGiverIndex: primary.lockedGiverIndex,
@@ -151,4 +190,66 @@ export function markSpinCompleted(drawId: string, participantCount: number): Dra
   };
   persistEverywhere(drawId, updated);
   return updated;
+}
+
+/**
+ * Saves the most recent draw link opened by the participant so going back to `/`
+ * or reopening the site root preserves one-click access to their locked session.
+ */
+export function saveLastDrawSession(session: LastDrawSession): void {
+  if (typeof window !== 'undefined') {
+    writeToWebStorage(window.localStorage, LAST_SESSION_KEY, session);
+    writeToWebStorage(window.sessionStorage, LAST_SESSION_KEY, session);
+  }
+  writeRawCookie(LAST_SESSION_COOKIE, JSON.stringify(session));
+}
+
+export function loadLastDrawSession(): LastDrawSession | null {
+  const fromLocal =
+    typeof window !== 'undefined'
+      ? readJsonFromWebStorage<LastDrawSession>(window.localStorage, LAST_SESSION_KEY)
+      : null;
+  if (fromLocal && typeof fromLocal.token === 'string' && fromLocal.token.trim()) {
+    return fromLocal;
+  }
+
+  const fromSession =
+    typeof window !== 'undefined'
+      ? readJsonFromWebStorage<LastDrawSession>(window.sessionStorage, LAST_SESSION_KEY)
+      : null;
+  if (fromSession && typeof fromSession.token === 'string' && fromSession.token.trim()) {
+    return fromSession;
+  }
+
+  const rawCookie = readRawCookie(LAST_SESSION_COOKIE);
+  if (rawCookie) {
+    try {
+      const parsed = JSON.parse(rawCookie) as Partial<LastDrawSession>;
+      if (typeof parsed.token === 'string' && parsed.token.trim() && typeof parsed.drawId === 'string') {
+        return parsed as LastDrawSession;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Remembers the last Secret Santa draw created by the organizer on this browser.
+ */
+export function saveLastCreatedDraw(created: LastCreatedDraw): void {
+  if (typeof window !== 'undefined') {
+    writeToWebStorage(window.localStorage, LAST_CREATED_KEY, created);
+  }
+}
+
+export function loadLastCreatedDraw(): LastCreatedDraw | null {
+  if (typeof window === 'undefined') return null;
+  const parsed = readJsonFromWebStorage<LastCreatedDraw>(window.localStorage, LAST_CREATED_KEY);
+  if (parsed && typeof parsed.token === 'string' && parsed.token.trim()) {
+    return parsed;
+  }
+  return null;
 }

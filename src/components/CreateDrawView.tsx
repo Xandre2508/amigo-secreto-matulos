@@ -18,12 +18,15 @@ import {
   buildShareUrl,
   checkHouseholdFeasibility,
   createDraw,
+  decodeDrawToken,
   mergeParticipants,
   parseParticipantInput,
 } from '../lib/secretSanta';
+import { saveLastCreatedDraw } from '../lib/storage';
 import { MatulosLogo } from './MatulosLogo';
 
 interface CreateDrawViewProps {
+  initialToken?: string | null;
   onOpenToken: (token: string) => void;
   onBackHome: () => void;
 }
@@ -47,12 +50,29 @@ function getHouseColor(houseId: number): string {
   return HOUSE_COLORS[(houseId - 1) % HOUSE_COLORS.length];
 }
 
-export function CreateDrawView({ onOpenToken, onBackHome }: CreateDrawViewProps) {
-  const [title, setTitle] = useState('Natal da Família Matulos');
+export function CreateDrawView({ initialToken, onOpenToken, onBackHome }: CreateDrawViewProps) {
+  const initialDecoded = useMemo(() => {
+    if (!initialToken) return null;
+    const res = decodeDrawToken(initialToken);
+    return res.ok ? res.draw : null;
+  }, [initialToken]);
+
+  const [title, setTitle] = useState(
+    () => initialDecoded?.title ?? 'Natal da Família Matulos',
+  );
   const [nameInput, setNameInput] = useState('');
-  const [participants, setParticipants] = useState<ParticipantDraft[]>([]);
+  const [participants, setParticipants] = useState<ParticipantDraft[]>(() =>
+    initialDecoded
+      ? initialDecoded.participants.map((name, idx) => ({
+          name,
+          house: initialDecoded.houses?.[idx] ?? 0,
+        }))
+      : [],
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [generatedToken, setGeneratedToken] = useState<string | null>(() =>
+    initialDecoded && initialToken ? initialToken : null,
+  );
   const [copied, setCopied] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -163,7 +183,13 @@ export function CreateDrawView({ onOpenToken, onBackHome }: CreateDrawViewProps)
     }
 
     try {
-      const { token } = createDraw(names, title, houses);
+      const { draw, token } = createDraw(names, title, houses);
+      saveLastCreatedDraw({
+        token,
+        title: draw.title,
+        participantCount: draw.participants.length,
+        updatedAt: Date.now(),
+      });
       setGeneratedToken(token);
       setCopied(false);
       setFeedback(null);
@@ -470,7 +496,13 @@ export function CreateDrawView({ onOpenToken, onBackHome }: CreateDrawViewProps)
               onClick={() => {
                 const names = participants.map((p) => p.name);
                 const houses = participants.map((p) => p.house);
-                const { token } = createDraw(names, title, houses);
+                const { draw, token } = createDraw(names, title, houses);
+                saveLastCreatedDraw({
+                  token,
+                  title: draw.title,
+                  participantCount: draw.participants.length,
+                  updatedAt: Date.now(),
+                });
                 setGeneratedToken(token);
                 setCopied(false);
               }}

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CreateDrawView } from './components/CreateDrawView';
 import { HomeWelcomeView } from './components/HomeWelcomeView';
 import { ParticipantView } from './components/ParticipantView';
-import { extractTokenFromLocation } from './lib/secretSanta';
+import { decodeDrawToken, extractTokenFromLocation } from './lib/secretSanta';
+import { loadLastCreatedDraw, loadLastDrawSession } from './lib/storage';
 
 function readTokenFromWindow(): string | null {
   if (typeof window === 'undefined') return null;
@@ -11,11 +12,15 @@ function readTokenFromWindow(): string | null {
 
 export function App() {
   const [token, setToken] = useState<string | null>(() => readTokenFromWindow());
-  const [homeScreen, setHomeScreen] = useState<'welcome' | 'create'>('welcome');
+  const [homeScreen, setHomeScreen] = useState<'welcome' | 'create' | 'recover'>('welcome');
 
   useEffect(() => {
     const handlePopState = () => {
-      setToken(readTokenFromWindow());
+      const nextToken = readTokenFromWindow();
+      setToken(nextToken);
+      if (!nextToken) {
+        setHomeScreen('welcome');
+      }
     };
     window.addEventListener('popstate', handlePopState);
     window.addEventListener('hashchange', handlePopState);
@@ -24,6 +29,20 @@ export function App() {
       window.removeEventListener('hashchange', handlePopState);
     };
   }, []);
+
+  const lastSession = useMemo(() => {
+    if (token !== null) return null;
+    const candidate = loadLastDrawSession();
+    if (!candidate) return null;
+    return decodeDrawToken(candidate.token).ok ? candidate : null;
+  }, [token, homeScreen]);
+
+  const lastCreatedDraw = useMemo(() => {
+    if (token !== null) return null;
+    const candidate = loadLastCreatedDraw();
+    if (!candidate) return null;
+    return decodeDrawToken(candidate.token).ok ? candidate : null;
+  }, [token, homeScreen]);
 
   const handleOpenToken = (nextToken: string) => {
     const nextUrl = `${window.location.pathname}?s=${nextToken}`;
@@ -44,9 +63,17 @@ export function App() {
       {token ? (
         <ParticipantView key={token} token={token} onGoHome={handleGoHome} />
       ) : homeScreen === 'welcome' ? (
-        <HomeWelcomeView onStartOrganizer={() => setHomeScreen('create')} />
+        <HomeWelcomeView
+          lastSession={lastSession}
+          lastCreatedDraw={lastCreatedDraw}
+          onResumeToken={handleOpenToken}
+          onStartOrganizer={() => setHomeScreen('create')}
+          onOpenLastCreated={() => setHomeScreen('recover')}
+        />
       ) : (
         <CreateDrawView
+          key={homeScreen}
+          initialToken={homeScreen === 'recover' ? lastCreatedDraw?.token : null}
           onOpenToken={handleOpenToken}
           onBackHome={() => setHomeScreen('welcome')}
         />

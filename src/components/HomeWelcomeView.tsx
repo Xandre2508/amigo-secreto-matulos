@@ -1,13 +1,59 @@
-import { ArrowRight, Lock, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { ArrowRight, Gift, Lock, Share2, ShieldCheck, Sparkles, UserCheck, Users } from 'lucide-react';
+import { LastCreatedDraw, LastDrawSession } from '../lib/storage';
 import { MatulosLogo } from './MatulosLogo';
 
 interface HomeWelcomeViewProps {
+  lastSession: LastDrawSession | null;
+  lastCreatedDraw: LastCreatedDraw | null;
+  onResumeToken: (token: string) => void;
   onStartOrganizer: () => void;
+  onOpenLastCreated: () => void;
 }
 
-export function HomeWelcomeView({ onStartOrganizer }: HomeWelcomeViewProps) {
+export function HomeWelcomeView({
+  lastSession,
+  lastCreatedDraw,
+  onResumeToken,
+  onStartOrganizer,
+  onOpenLastCreated,
+}: HomeWelcomeViewProps) {
   return (
     <div className="page-shell">
+      {lastSession && (
+        <section className="card resume-session-card" aria-label="Sessão guardada">
+          <div className="resume-session-header">
+            <div className="resume-session-icon">
+              {lastSession.lockedGiverName ? <UserCheck size={22} /> : <Gift size={22} />}
+            </div>
+            <div>
+              <span className="resume-session-badge">Sessão guardada neste browser</span>
+              <h2 className="section-title">
+                {lastSession.lockedGiverName
+                  ? `Entraste como ${lastSession.lockedGiverName}`
+                  : 'Sorteio aberto recentemente'}
+              </h2>
+              <p className="section-subtitle">
+                {lastSession.title || 'Família Matulos'} · Mesmo que voltes atrás, o teu acesso
+                continua guardado aqui.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary btn-lg btn-full"
+            onClick={() => onResumeToken(lastSession.token)}
+          >
+            <Gift size={18} />
+            <span>
+              {lastSession.lockedGiverName
+                ? `Voltar ao meu Amigo Secreto (${lastSession.lockedGiverName})`
+                : 'Voltar ao sorteio'}
+            </span>
+          </button>
+        </section>
+      )}
+
       <section className="card welcome-card">
         <div className="welcome-hero">
           <MatulosLogo size="lg" />
@@ -65,14 +111,30 @@ export function HomeWelcomeView({ onStartOrganizer }: HomeWelcomeViewProps) {
           </div>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary btn-lg btn-full"
-          onClick={onStartOrganizer}
-        >
-          <span>Organizar Sorteio da Família Matulos</span>
-          <ArrowRight size={18} />
-        </button>
+        <div className="welcome-actions">
+          <button
+            type="button"
+            className={`btn btn-lg btn-full ${lastSession ? 'btn-secondary' : 'btn-primary'}`}
+            onClick={onStartOrganizer}
+          >
+            <span>Organizar Novo Sorteio da Família Matulos</span>
+            <ArrowRight size={18} />
+          </button>
+
+          {lastCreatedDraw && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-full"
+              onClick={onOpenLastCreated}
+            >
+              <Share2 size={16} />
+              <span>
+                Recuperar link que criei ({lastCreatedDraw.title || 'Família Matulos'} ·{' '}
+                {lastCreatedDraw.participantCount} pessoas)
+              </span>
+            </button>
+          )}
+        </div>
       </section>
     </div>
   );
